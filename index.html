@@ -167,7 +167,7 @@
       </label>
       <label>
         <span>Statement PDF</span>
-        <input type="file" id="pdf" accept="application/pdf">
+        <input type="file" id="pdf" accept="application/pdf" multiple>
       </label>
     </div>
     <div id="status" class="status"></div>
@@ -1352,30 +1352,46 @@
   }
 
   $pdf.addEventListener('change', async (e) => {
-    const file = e.target.files[0];
-    if (!file) return;
+    const files = Array.from(e.target.files || []);
+    if (!files.length) return;
     hideStatus();
     $results.style.display = 'none';
-    setStatus('Reading PDF…', 'info');
+    const bank = $bank.value;
+    const bankName = bank === 'muamalat' ? 'Bank Muamalat' : 'Bank Jago';
     try {
-      const buf = await file.arrayBuffer();
-      const items = await extractItems(buf);
-      const bank = $bank.value;
-      const txs = bank === 'muamalat' ? parseMuamalat(items) : parseJago(items);
-      if (txs.length === 0) {
-        setStatus('No transactions found. Are you sure this is a ' + (bank === 'muamalat' ? 'Bank Muamalat' : 'Bank Jago') + ' statement?', 'error');
+      const all = [];
+      const skipped = [];
+      for (let i = 0; i < files.length; i++) {
+        const file = files[i];
+        setStatus(files.length > 1
+          ? `Reading PDF ${i + 1} of ${files.length} — ${file.name}…`
+          : 'Reading PDF…', 'info');
+        const buf = await file.arrayBuffer();
+        const items = await extractItems(buf);
+        const txs = bank === 'muamalat' ? parseMuamalat(items) : parseJago(items);
+        if (txs.length === 0) { skipped.push(file.name); continue; }
+        all.push(...txs);
+      }
+      if (all.length === 0) {
+        setStatus('No transactions found. Are you sure ' + (files.length > 1 ? 'these are ' : 'this is a ') + bankName + ' statement' + (files.length > 1 ? 's' : '') + '?', 'error');
         return;
       }
+      // Merge chronologically (stable sort keeps statement order within a day)
+      all.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
       // Auto-categorize + detect internal transfers
       const ownNames = getOwnNames();
-      for (const t of txs) applyAutoCategory(t, ownNames);
-      currentTxs = txs;
-      renderTable(txs, $datefmt.value);
+      for (const t of all) applyAutoCategory(t, ownNames);
+      currentTxs = all;
+      renderTable(all, $datefmt.value);
       $results.style.display = '';
-      setStatus(`Parsed ${txs.length} transaction${txs.length > 1 ? 's' : ''} from ${file.name}.`, 'ok');
+      let msg = `Parsed ${all.length} transaction${all.length > 1 ? 's' : ''} from ${files.length} file${files.length > 1 ? 's' : ''}.`;
+      if (skipped.length) msg += ` Skipped (no transactions found): ${skipped.join(', ')}.`;
+      setStatus(msg, skipped.length ? 'error' : 'ok');
     } catch (err) {
       console.error(err);
       setStatus('Failed to parse PDF: ' + (err.message || err), 'error');
+    } finally {
+      $pdf.value = ''; // allow re-selecting the same file(s)
     }
   });
 
