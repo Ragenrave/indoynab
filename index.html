@@ -1,0 +1,1412 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>IndoYNAB — PDF Bank Statement to YNAB CSV</title>
+<style>
+  :root {
+    --bg: #f5f5f4;
+    --card: #ffffff;
+    --border: #e7e5e4;
+    --text: #1c1917;
+    --muted: #78716c;
+    --accent: #0f766e;
+    --accent-hover: #115e59;
+    --danger: #b91c1c;
+    --ok: #15803d;
+  }
+  * { box-sizing: border-box; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    margin: 0;
+    line-height: 1.5;
+  }
+  .container {
+    max-width: 980px;
+    margin: 0 auto;
+    padding: 32px 20px 80px;
+  }
+  h1 { margin: 0 0 4px; font-size: 28px; }
+  .tagline { color: var(--muted); margin: 0 0 24px; }
+  .card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 20px;
+    margin-bottom: 20px;
+  }
+  .row { display: flex; gap: 16px; flex-wrap: wrap; align-items: end; }
+  label { display: flex; flex-direction: column; font-size: 13px; color: var(--muted); }
+  label > span { margin-bottom: 6px; font-weight: 500; color: var(--text); }
+  select, input[type="file"] {
+    padding: 9px 12px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: white;
+    font-size: 14px;
+    min-width: 200px;
+  }
+  button {
+    padding: 9px 16px;
+    background: var(--accent);
+    color: white;
+    border: 0;
+    border-radius: 8px;
+    font-size: 14px;
+    font-weight: 500;
+    cursor: pointer;
+  }
+  button:hover { background: var(--accent-hover); }
+  button:disabled { background: #a8a29e; cursor: not-allowed; }
+  .status {
+    margin-top: 12px;
+    padding: 10px 12px;
+    border-radius: 8px;
+    font-size: 14px;
+    display: none;
+  }
+  .status.show { display: block; }
+  .status.error { background: #fef2f2; color: var(--danger); border: 1px solid #fecaca; }
+  .status.ok { background: #f0fdf4; color: var(--ok); border: 1px solid #bbf7d0; }
+  .status.info { background: #f0f9ff; color: #075985; border: 1px solid #bae6fd; }
+  .summary {
+    display: flex; gap: 24px; flex-wrap: wrap;
+    padding: 12px 16px;
+    background: #fafaf9;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    font-size: 13px;
+  }
+  .summary div { display: flex; flex-direction: column; }
+  .summary .label { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; }
+  .summary .value { font-size: 16px; font-weight: 600; }
+  .summary .value.negative { color: var(--danger); }
+  .summary .value.positive { color: var(--ok); }
+  .table-wrap {
+    overflow-x: auto;
+    margin-top: 16px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+  }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 9px 12px; border-bottom: 1px solid var(--border); vertical-align: top; }
+  th { background: #fafaf9; font-weight: 600; font-size: 12px; text-transform: uppercase; color: var(--muted); letter-spacing: 0.03em; position: sticky; top: 0; }
+  tr:last-child td { border-bottom: 0; }
+  td.amount { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  td.amount.negative { color: var(--danger); }
+  td.amount.positive { color: var(--ok); }
+  td.date { white-space: nowrap; font-variant-numeric: tabular-nums; }
+  td.memo { max-width: 500px; font-size: 12px; color: var(--muted); }
+  .actions { display: flex; gap: 8px; align-items: center; margin-top: 16px; flex-wrap: wrap; }
+  .muted { color: var(--muted); font-size: 13px; }
+  .footer { margin-top: 40px; text-align: center; color: var(--muted); font-size: 12px; }
+  .footer a { color: var(--accent); text-decoration: none; }
+  details { margin-top: 8px; font-size: 13px; color: var(--muted); }
+  details summary { cursor: pointer; user-select: none; }
+  kbd { background: #e7e5e4; padding: 1px 6px; border-radius: 4px; font-size: 11px; font-family: ui-monospace, monospace; }
+  .train-status { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); margin-top: 8px; }
+  .train-status.trained { color: var(--ok); }
+  .pill { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 999px; font-size: 12px; color: var(--ok); }
+  .btn-secondary { background: white; color: var(--text); border: 1px solid var(--border); }
+  .btn-secondary:hover { background: #f5f5f4; }
+  .conf-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; flex-shrink: 0; }
+  .conf-dot.high { background: var(--ok); }
+  .conf-dot.mid { background: #ca8a04; }
+  .conf-dot.none { background: #d6d3d1; }
+  .conf-dot.transfer { background: #6366f1; }
+  .transfer-badge { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; background: #eef2ff; border: 1px solid #c7d2fe; border-radius: 999px; font-size: 12px; color: #4338ca; white-space: nowrap; }
+  tr.is-transfer td.payee-cell { color: #4338ca; }
+  td.category { min-width: 200px; }
+  td.category select { width: 100%; min-width: 0; padding: 4px 6px; font-size: 12px; border: 1px solid var(--border); border-radius: 4px; background: white; }
+  .cat-cell { display: flex; align-items: center; }
+  .checkbox-row { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
+  .checkbox-row input { margin: 0; }
+</style>
+</head>
+<body>
+<div class="container">
+  <h1>IndoYNAB</h1>
+  <p class="tagline">Convert Indonesian bank statements (PDF) into YNAB-compatible CSV. Everything runs in your browser — files never leave your computer.</p>
+
+  <div class="card">
+    <div class="row" style="justify-content: space-between; align-items: flex-start;">
+      <div style="flex: 1;">
+        <strong style="font-size: 14px;">Auto-categorization (optional)</strong>
+        <p class="muted" style="margin: 4px 0 8px;">Upload your YNAB Register CSV once to auto-suggest categories from past transactions. Stored only in this browser — never uploaded.</p>
+        <div class="row" style="gap: 8px;">
+          <label>
+            <span>YNAB Register CSV</span>
+            <input type="file" id="register" accept=".csv,.tsv,text/csv,text/tab-separated-values">
+          </label>
+          <label>
+            <span>YNAB Budget CSV <span class="muted">(optional)</span></span>
+            <input type="file" id="budget" accept=".csv,.tsv,text/csv,text/tab-separated-values">
+          </label>
+          <button id="clearTraining" class="btn-secondary" style="display:none;">Clear training</button>
+        </div>
+        <label style="margin-top: 8px;">
+          <span>Your name(s) for transfer detection <span class="muted">— comma-separated, as they appear on statements</span></span>
+          <input type="text" id="ownNames" placeholder="e.g. Aditya Priansyah" style="max-width: 420px;">
+        </label>
+        <div id="trainStatus" class="train-status"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="row">
+      <label>
+        <span>Bank</span>
+        <select id="bank">
+          <option value="jago">Bank Jago</option>
+          <option value="muamalat">Bank Muamalat</option>
+        </select>
+      </label>
+      <label>
+        <span>Statement PDF</span>
+        <input type="file" id="pdf" accept="application/pdf">
+      </label>
+    </div>
+    <div id="status" class="status"></div>
+    <details>
+      <summary>Tips for importing into YNAB</summary>
+      <p>YNAB will map columns automatically if they match <strong>Date, Payee, Memo, Amount</strong>. Amounts are in IDR (no currency symbol). Outflows are negative, inflows positive. If your YNAB budget expects a different date format, change <kbd>Date format</kbd> above before downloading. The Category column is for reference — YNAB ignores unknown columns on import, but you can also tag categories into the memo field via the checkbox below.</p>
+    </details>
+  </div>
+
+  <div id="results" class="card" style="display:none">
+    <div class="row" style="justify-content: space-between;">
+      <div class="summary">
+        <div><span class="label">Transactions</span><span class="value" id="count">0</span></div>
+        <div><span class="label">Inflows</span><span class="value positive" id="inflows">0</span></div>
+        <div><span class="label">Outflows</span><span class="value negative" id="outflows">0</span></div>
+        <div><span class="label">Net</span><span class="value" id="net">0</span></div>
+      </div>
+      <div style="display:flex; gap:8px; align-items:center; flex-wrap: wrap;">
+        <label class="checkbox-row" id="tagInMemoLabel" style="display:none;">
+          <input type="checkbox" id="tagInMemo">
+          <span>Tag category in memo</span>
+        </label>
+        <label style="flex-direction:row; align-items:center; gap:6px;">
+          <span style="margin:0;">Date format</span>
+          <select id="datefmt">
+            <option value="iso">YYYY-MM-DD</option>
+            <option value="us">MM/DD/YYYY</option>
+            <option value="eu">DD/MM/YYYY</option>
+          </select>
+        </label>
+        <button id="download">Download CSV</button>
+      </div>
+    </div>
+    <div class="table-wrap">
+      <table id="table">
+        <thead><tr><th>Date</th><th>Payee</th><th id="catCol" style="display:none;">Category</th><th>Memo</th><th style="text-align:right;">Amount (IDR)</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="footer">
+    Inspired by <a href="https://github.com/sarahsau/indoynab" target="_blank" rel="noopener">sarahsau/indoynab</a> · Supports Bank Jago &amp; Bank Muamalat · 100% client-side
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script>
+  pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+
+  /* ---------------------- Utilities ---------------------- */
+  const MONTH_MAP = {
+    jan:1, january:1, januari:1,
+    feb:2, february:2, februari:2,
+    mar:3, march:3, maret:3,
+    apr:4, april:4,
+    may:5, mei:5,
+    jun:6, june:6, juni:6,
+    jul:7, july:7, juli:7,
+    aug:8, august:8, agustus:8,
+    sep:9, sept:9, september:9,
+    oct:10, october:10, oktober:10,
+    nov:11, november:11,
+    dec:12, december:12, desember:12
+  };
+
+  function monthNum(name) {
+    return MONTH_MAP[name.toLowerCase()] || null;
+  }
+
+  // Parse Indonesian-formatted number: "9.298.995,15" -> 9298995.15, "2.000" -> 2000
+  function parseID(s) {
+    if (!s) return NaN;
+    const cleaned = s.replace(/\./g, '').replace(',', '.');
+    return parseFloat(cleaned);
+  }
+
+  // Format number with 2 decimal places for YNAB
+  function fmtAmount(n) {
+    return n.toFixed(2);
+  }
+
+  // Format for display: IDR thousands
+  function fmtDisplay(n) {
+    const sign = n < 0 ? '-' : '';
+    const abs = Math.abs(n);
+    const whole = Math.floor(abs);
+    const cents = Math.round((abs - whole) * 100);
+    const wholeStr = whole.toLocaleString('id-ID');
+    return sign + 'Rp ' + wholeStr + (cents ? ',' + String(cents).padStart(2, '0') : '');
+  }
+
+  function formatDate(iso, fmt) {
+    const [y, m, d] = iso.split('-');
+    if (fmt === 'us') return `${m}/${d}/${y}`;
+    if (fmt === 'eu') return `${d}/${m}/${y}`;
+    return iso;
+  }
+
+  // Escape a single CSV field
+  function csvEscape(v) {
+    if (v == null) return '';
+    const s = String(v);
+    if (/[",\n\r]/.test(s)) return '"' + s.replace(/"/g, '""') + '"';
+    return s;
+  }
+
+  /* ---------------------- PDF Text Extraction ---------------------- */
+  // Returns flat array of items: { page, x, y (top-origin), text }
+  async function extractItems(arrayBuffer) {
+    const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+    const all = [];
+    for (let p = 1; p <= pdf.numPages; p++) {
+      const page = await pdf.getPage(p);
+      const viewport = page.getViewport({ scale: 1 });
+      const content = await page.getTextContent();
+      for (const it of content.items) {
+        const str = (it.str || '').trim();
+        if (!str) continue;
+        const x = it.transform[4];
+        const yBottom = it.transform[5];
+        const y = viewport.height - yBottom; // top-origin y
+        all.push({ page: p, x, y, text: str });
+      }
+    }
+    return all;
+  }
+
+  // Group items into rows by y-coordinate (tolerance in pixels)
+  function groupRows(items, tol) {
+    const sorted = items.slice().sort((a, b) => a.page - b.page || a.y - b.y || a.x - b.x);
+    const rows = [];
+    for (const it of sorted) {
+      const last = rows[rows.length - 1];
+      if (last && last.page === it.page && Math.abs(it.y - last.y) <= tol) {
+        last.items.push(it);
+        last.y = (last.y * (last.items.length - 1) + it.y) / last.items.length;
+      } else {
+        rows.push({ page: it.page, y: it.y, items: [it] });
+      }
+    }
+    for (const r of rows) r.items.sort((a, b) => a.x - b.x);
+    return rows;
+  }
+
+  // Drop items belonging to rows where isBadRow(joined_text) is true
+  function filterBadRows(items, isBadRow, tol) {
+    const rows = groupRows(items, tol);
+    const dropSet = new WeakSet();
+    for (const r of rows) {
+      const txt = r.items.map(it => it.text).join(' ');
+      if (isBadRow(txt)) {
+        for (const it of r.items) dropSet.add(it);
+      }
+    }
+    return items.filter(it => !dropSet.has(it));
+  }
+
+  /* ---------------------- Bank Muamalat Parser ---------------------- */
+  // Columns (for A4 portrait, width ~594):
+  //   Tanggal (date):   x 40 - 130
+  //   Uraian (desc):    x 130 - 355
+  //   Nominal (amount): x 355 - 455 (includes +/- sign and number)
+  //   Saldo Akhir:      x 455 - 560
+  function parseMuamalat(items) {
+    const COL_DATE_MAX = 130;
+    const COL_DESC_MIN = 130;
+    const COL_DESC_MAX = 355;
+    const COL_AMOUNT_MIN = 355;
+    const COL_AMOUNT_MAX = 455;
+    const COL_BALANCE_MIN = 455;
+
+    // Drop header/footer rows by text pattern
+    const badRow = (txt) => {
+      if (/E-statement\s+ini\s+dibuat/.test(txt)) return true;
+      if (/Halaman\s+\d+\s+dari\s+\d+/.test(txt)) return true;
+      if (txt.includes('Tanggal') && txt.includes('Uraian') && txt.includes('Nominal')) return true;
+      if (txt.includes('Laporan') && txt.includes('e-Statement')) return true;
+      if (/No\s+Rekening/.test(txt)) return true;
+      if (/Ringkasan/.test(txt)) return true;
+      if (/Rincian\s+Transaksi/.test(txt)) return true;
+      if (/Total\s+Saldo/.test(txt)) return true;
+      if (/Periode\s*:/.test(txt)) return true;
+      if (/Mata\s+Uang/.test(txt)) return true;
+      if (/Jenis\s+Tabungan/.test(txt)) return true;
+      return false;
+    };
+    items = filterBadRows(items, badRow, 3);
+
+    // Group into rows with small tolerance (PDF renders lines close together)
+    const rows = groupRows(items, 3);
+
+    // Find "date rows" — rows where the leftmost column contains a full date
+    const dateRows = [];
+    for (let i = 0; i < rows.length; i++) {
+      const row = rows[i];
+      const left = row.items
+        .filter(it => it.x < COL_DATE_MAX)
+        .map(it => it.text)
+        .join(' ')
+        .trim();
+      const m = left.match(/^(\d{1,2})\s+([A-Za-z]+)\s+(\d{4})\b/);
+      if (!m) continue;
+      const mon = monthNum(m[2]);
+      if (!mon) continue;
+      const date = `${m[3]}-${String(mon).padStart(2, '0')}-${m[1].padStart(2, '0')}`;
+      dateRows.push({ idx: i, row, date });
+    }
+
+    if (dateRows.length === 0) return [];
+
+    const txs = [];
+    for (let i = 0; i < dateRows.length; i++) {
+      const cur = dateRows[i];
+      const prev = dateRows[i - 1];
+      const next = dateRows[i + 1];
+
+      // Band boundaries: mid-y between previous date row and current, and current and next.
+      // When crossing pages, confine to same page.
+      const prevMid = (prev && prev.row.page === cur.row.page)
+        ? (prev.row.y + cur.row.y) / 2
+        : -Infinity;
+      const nextMid = (next && next.row.page === cur.row.page)
+        ? (cur.row.y + next.row.y) / 2
+        : Infinity;
+
+      // Collect items in this band on the same page
+      const bandItems = items.filter(it =>
+        it.page === cur.row.page && it.y > prevMid && it.y <= nextMid
+      );
+
+      // Amount: items in amount column on the date row itself
+      const amountRowItems = cur.row.items
+        .filter(it => it.x >= COL_AMOUNT_MIN && it.x < COL_AMOUNT_MAX)
+        .sort((a, b) => a.x - b.x);
+      const amountText = amountRowItems.map(it => it.text).join(' ').replace(/\s+/g, ' ').trim();
+      const amountMatch = amountText.match(/^([+\-])\s*([\d.,]+)$/);
+      if (!amountMatch) continue; // skip rows that don't have a proper amount (header rows, etc.)
+      const signedAmount = (amountMatch[1] === '-' ? -1 : 1) * parseID(amountMatch[2]);
+
+      // Balance: items in balance column on the date row
+      const balanceRowItems = cur.row.items
+        .filter(it => it.x >= COL_BALANCE_MIN)
+        .sort((a, b) => a.x - b.x);
+      const balance = parseID(balanceRowItems.map(it => it.text).join(''));
+
+      // Description: everything in description column within the band, plus inline desc on date row
+      const descItems = bandItems
+        .filter(it => it.x >= COL_DATE_MAX && it.x < COL_DESC_MAX);
+      // Include inline desc on date row (if the date line also has some description after date)
+      const inlineDesc = cur.row.items
+        .filter(it => it.x >= COL_DATE_MAX && it.x < COL_DESC_MAX)
+        .map(it => it.text).join(' ');
+
+      // Group desc items by row, sort each row by x, join top-to-bottom
+      const descRows = groupRows(descItems, 3);
+      const descText = descRows
+        .map(r => r.items.map(it => it.text).join(' '))
+        .join(' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+
+      // Derive a rough Payee from the description — first meaningful segment
+      let payee = '';
+      let memo = descText;
+      // Heuristic: if description contains "Ke kode Bank XXX-YYY-NAME", extract NAME
+      const keBankMatch = memo.match(/Ke\s+kode\s+Bank\s+\d+-\d+-([A-Z][A-Z\s\.']+?)\s+(?:DBT|CDT|CHARGE|TRF|BERSAMA|BIFAST)/);
+      if (keBankMatch) payee = keBankMatch[1].trim();
+      // Or "TRANSFER DARI ... KE ... NAME"
+      const dariKeMatch = memo.match(/KE\s+[A-Z0-9]+\s+\d+\s+([A-Z][A-Z\s\.']+?)\s+(?:CDT|DBT)/);
+      if (!payee && dariKeMatch) payee = dariKeMatch[1].trim();
+      // Fallback: FEE, admin, etc.
+      if (!payee) {
+        if (/FEE\s+ADMIN/i.test(memo)) payee = 'Bank Admin Fee';
+        else if (/CHARGE\s+BERSAMA/i.test(memo)) payee = 'Transfer Fee';
+        else if (/TRN\s+CODE\s+FOR\s+ESCROW/i.test(memo)) payee = 'Escrow Transfer';
+        else if (/MUTASI\s+MDIN/i.test(memo)) payee = 'Mutasi MDIN';
+      }
+
+      txs.push({
+        date: cur.date,
+        payee,
+        memo,
+        amount: signedAmount,
+        balance
+      });
+    }
+
+    return txs;
+  }
+
+  /* ---------------------- Bank Jago Parser ---------------------- */
+  // Columns (landscape, width ~1800):
+  //   Date & Time:           x   0 - 260
+  //   Source/Destination:    x 260 - 576
+  //   Transaction Details:   x 576 - 1042
+  //   Notes:                 x 1042 - 1380
+  //   Amount:                x 1380 - 1600
+  //   Balance:               x 1600 +
+  function parseJago(items) {
+    // Default column boundaries (older Jago export layout, landscape width ~1800).
+    let COL_DATE_MAX = 260;
+    let COL_SRC_MIN = 260;
+    let COL_SRC_MAX = 576;
+    let COL_DETAILS_MIN = 576;
+    let COL_DETAILS_MAX = 1042;
+    let COL_NOTES_MIN = 1042;
+    let COL_AMT_MIN = 1380;
+    let COL_AMT_MAX = 1600;
+    let COL_BAL_MIN = 1600;
+
+    // Jago shifts column positions between export versions (e.g. Notes 1042 → 883,
+    // Amount 1455 → 1380 in the Jul 2026 layout). Derive the boundaries from the table
+    // header row ("Date & Time … Balance") when present, so any layout parses.
+    const hdrDate = items.find(it => /^Date\s*&\s*Time$/i.test((it.text || '').trim()));
+    if (hdrDate) {
+      const sameRow = (it) => it.page === hdrDate.page && Math.abs(it.y - hdrDate.y) < 6;
+      const hdrX = (re) => {
+        const it = items.find(i => sameRow(i) && re.test((i.text || '').trim()));
+        return it ? it.x : null;
+      };
+      const xSrc = hdrX(/^Source\s*\/\s*Destination$/i);
+      const xDet = hdrX(/^Transaction\s+Details$/i);
+      const xNotes = hdrX(/^Notes$/i);
+      const xAmt = hdrX(/^Amount$/i);
+      const xBal = hdrX(/^Balance$/i);
+      if (xSrc && xDet && xNotes && xAmt && xBal) {
+        const PAD = 20; // left-aligned columns: content starts at the header x
+        COL_DATE_MAX = xSrc - PAD;
+        COL_SRC_MIN = xSrc - PAD;
+        COL_SRC_MAX = xDet - PAD;
+        COL_DETAILS_MIN = xDet - PAD;
+        COL_DETAILS_MAX = xNotes - PAD;
+        COL_NOTES_MIN = xNotes - PAD;
+        // Amount values are right-aligned and can start left of the "Amount" header,
+        // so split Notes/Amount and Amount/Balance at the midpoints between headers.
+        COL_AMT_MIN = (xNotes + xAmt) / 2;
+        COL_AMT_MAX = (xAmt + xBal) / 2;
+        COL_BAL_MIN = (xAmt + xBal) / 2;
+      }
+    }
+
+    // Item-level filter: remove the "www.jago.com" footer tokens before row grouping.
+    // Its y-position may be close enough to the last transaction's row that it would
+    // otherwise contaminate the row, causing the whole row to be filtered out.
+    items = items.filter(it => it.text !== 'www.jago.com');
+
+    // Drop header/footer rows by text pattern
+    const jagoBadRow = (txt) => {
+      if (/Pockets\s+Transactions\s+History/i.test(txt)) return true;
+      if (/^Page\s+\d+\s+of\s+\d+$/i.test(txt.trim())) return true;
+      if (/Page\s+\d+\s+of\s+\d+/i.test(txt) && txt.length < 30) return true;
+      if (/^Main\s+Pocket\b/i.test(txt.trim())) return true;
+      // Period heading, e.g. "02 Nov 2025 - 22 Nov 2025 IDR 8.950.966"
+      if (/\d{1,2}\s+\w+\s+\d{4}\s*-\s*\d{1,2}\s+\w+\s+\d{4}\s+IDR/.test(txt)) return true;
+      if (/PT\s+Bank\s+Jago\s+Tbk\s+is\s+licensed/i.test(txt)) return true;
+      if (/also\s+a\s+member\s+of\s+Indonesia/i.test(txt)) return true;
+      if (/^Disclaimer\s*:?\s*$/i.test(txt.trim())) return true;
+      if (/This\s+document\s+is\s+your\s+list\s+of\s+Jago/i.test(txt)) return true;
+      if (/^Date\s*&?\s*Time\b/i.test(txt.trim()) && txt.includes('Amount')) return true;
+      if (/^Source\s*\/\s*Destination\b/i.test(txt.trim())) return true;
+      return false;
+    };
+    items = filterBadRows(items, jagoBadRow, 4);
+
+    const rows = groupRows(items, 4);
+
+    // Date rows: leftmost column has "DD Mmm YYYY"
+    const dateRows = [];
+    for (let i = 0; i < rows.length; i++) {
+      const row = rows[i];
+      const left = row.items
+        .filter(it => it.x < COL_DATE_MAX)
+        .map(it => it.text).join(' ').trim();
+      const m = left.match(/^(\d{1,2})\s+([A-Za-z]{3,})\s+(\d{4})\b/);
+      if (!m) continue;
+      const mon = monthNum(m[2]);
+      if (!mon) continue;
+      // Only accept rows that also have an amount-looking value in the amount column
+      const hasAmount = row.items.some(it => it.x >= COL_AMT_MIN && it.x < COL_AMT_MAX && /[+\-][\d.]+/.test(it.text));
+      if (!hasAmount) continue;
+      const date = `${m[3]}-${String(mon).padStart(2, '0')}-${m[1].padStart(2, '0')}`;
+      dateRows.push({ idx: i, row, date });
+    }
+
+    if (dateRows.length === 0) return [];
+
+    const txs = [];
+    for (let i = 0; i < dateRows.length; i++) {
+      const cur = dateRows[i];
+      const prev = dateRows[i - 1];
+      const next = dateRows[i + 1];
+
+      const prevMid = (prev && prev.row.page === cur.row.page)
+        ? (prev.row.y + cur.row.y) / 2
+        : -Infinity;
+      // If there's no next date row on the same page, cap the band at +100px below
+      // the current date row, so we don't absorb page-footer text (disclaimers etc.)
+      const nextMid = (next && next.row.page === cur.row.page)
+        ? (cur.row.y + next.row.y) / 2
+        : cur.row.y + 100;
+
+      const bandItems = items.filter(it =>
+        it.page === cur.row.page && it.y > prevMid && it.y <= nextMid
+      );
+
+      // Amount: date row only, amount column; may be split into "-86.000" single token
+      const amountText = cur.row.items
+        .filter(it => it.x >= COL_AMT_MIN && it.x < COL_AMT_MAX)
+        .sort((a, b) => a.x - b.x)
+        .map(it => it.text).join('');
+      const amountMatch = amountText.match(/([+\-])([\d.,]+)/);
+      if (!amountMatch) continue;
+      const signedAmount = (amountMatch[1] === '-' ? -1 : 1) * parseID(amountMatch[2]);
+
+      const balance = parseID(
+        cur.row.items
+          .filter(it => it.x >= COL_BAL_MIN)
+          .sort((a, b) => a.x - b.x)
+          .map(it => it.text).join('')
+      );
+
+      // Source/Destination -> Payee
+      const srcItems = bandItems.filter(it => it.x >= COL_SRC_MIN && it.x < COL_SRC_MAX);
+      const srcRows = groupRows(srcItems, 4);
+      const srcText = srcRows.map(r => r.items.map(it => it.text).join(' ')).join(' ').replace(/\s+/g, ' ').trim();
+
+      // Transaction Details
+      const detailsItems = bandItems.filter(it => it.x >= COL_DETAILS_MIN && it.x < COL_DETAILS_MAX);
+      const detailsRows = groupRows(detailsItems, 4);
+      const detailsText = detailsRows.map(r => r.items.map(it => it.text).join(' ')).join(' ').replace(/\s+/g, ' ').trim();
+
+      // Notes
+      const notesItems = bandItems.filter(it => it.x >= COL_NOTES_MIN && it.x < COL_AMT_MIN);
+      const notesRows = groupRows(notesItems, 4);
+      const notesText = notesRows.map(r => r.items.map(it => it.text).join(' ')).join(' ').replace(/\s+/g, ' ').trim();
+
+      // Build payee from source column — keep first line as the clean payee
+      // Source often has multi-line like "Soto ayam ceker H.rofi / DANA 9360..." — just take first row
+      const firstSrcRow = srcRows[0] ? srcRows[0].items.map(it => it.text).join(' ').trim() : '';
+      let payee = firstSrcRow;
+      // Clean up noise patterns common in Jago
+      payee = payee.replace(/\s+\d{6,}\s*$/, '').trim(); // trailing account/card numbers
+      if (!payee) payee = srcText.split(/\s{2,}/)[0] || '';
+
+      // Memo = details + notes + time (from source row 2 if any)
+      const memoParts = [];
+      if (detailsText) memoParts.push(detailsText);
+      if (notesText) memoParts.push(notesText);
+      // Include the rest of the source column (times, account numbers, IDs)
+      const srcRest = srcRows.slice(1).map(r => r.items.map(it => it.text).join(' ')).join(' ').trim();
+      if (srcRest) memoParts.push(srcRest);
+      // Time: in date column of the row below the date (e.g., "08:53")
+      const dateColBand = bandItems.filter(it => it.x < COL_DATE_MAX && it.y > cur.row.y);
+      const dateColText = dateColBand.map(it => it.text).join(' ').trim();
+      if (dateColText && /^\d{1,2}:\d{2}/.test(dateColText)) {
+        memoParts.unshift(dateColText); // put time first
+      }
+      const memo = memoParts.join(' · ').replace(/\s+/g, ' ').trim();
+
+      txs.push({
+        date: cur.date,
+        payee,
+        memo,
+        amount: signedAmount,
+        balance
+      });
+    }
+
+    return txs;
+  }
+
+  /* ---------------------- Categorization engine ---------------------- */
+  // YNAB register is tab-delimited with quoted fields. Columns: Account, Flag, Check Number,
+  // Date, Payee, Category, Master Category, Sub Category, Memo, Outflow, Inflow, Cleared, Running Balance
+  function parseTSV(text) {
+    // Strip BOM
+    if (text.charCodeAt(0) === 0xFEFF) text = text.slice(1);
+    const lines = text.split(/\r?\n/);
+    const rows = [];
+    for (const line of lines) {
+      if (!line.trim()) continue;
+      // Detect delimiter: tab if any tabs present, else comma
+      const delim = line.includes('\t') ? '\t' : ',';
+      const cells = [];
+      let cur = '';
+      let inQ = false;
+      for (let i = 0; i < line.length; i++) {
+        const c = line[i];
+        if (inQ) {
+          if (c === '"' && line[i+1] === '"') { cur += '"'; i++; }
+          else if (c === '"') { inQ = false; }
+          else cur += c;
+        } else {
+          if (c === '"') inQ = true;
+          else if (c === delim) { cells.push(cur); cur = ''; }
+          else cur += c;
+        }
+      }
+      cells.push(cur);
+      rows.push(cells);
+    }
+    return rows;
+  }
+
+  // Build categorization model from register rows
+  // Tokenize free text into a Set of clean lowercase words (≥3 letters). Strips alphanumeric
+  // ID/hash blobs (anything containing a digit, e.g. transaction references like
+  // "0420251103013422NSINJcuJD0ID") so they don't pollute the keyword model with noise.
+  function tokenize(text) {
+    const cleaned = (text || '').toLowerCase().replace(/[a-z0-9]*[0-9][a-z0-9]*/g, ' ');
+    const m = cleaned.match(/[a-z]{3,}/g) || [];
+    return new Set(m);
+  }
+
+  function buildModel(rows) {
+    if (!rows.length) return null;
+    const header = rows[0].map(h => h.trim().toLowerCase());
+    const idx = {
+      payee: header.indexOf('payee'),
+      cat: header.indexOf('category'),
+      master: header.indexOf('master category'),
+      memo: header.indexOf('memo'),
+      outflow: header.indexOf('outflow'),
+      account: header.indexOf('account'),
+    };
+    if (idx.payee < 0 || idx.cat < 0) {
+      throw new Error('Could not find Payee/Category columns. Make sure this is the YNAB Register export.');
+    }
+
+    const payeeMap = {};       // payee -> {cat: count}
+    const keywordMap = {};     // keyword -> {cat: count}
+    const payeeKwMap = {};     // payee -> keyword -> {cat: count}  (for disambiguating ambiguous payees)
+    const payeeAmtMap = {};    // payee -> amount -> {cat: count}  (exact-amount signal for ambiguous payees)
+    const accountSet = new Set(); // the user's own account names (transfer destinations)
+    const allCats = new Set();
+    const masterMap = {};      // category -> master
+    let txCount = 0;
+
+    for (let i = 1; i < rows.length; i++) {
+      const r = rows[i];
+      if (r.length <= idx.cat) continue;
+      const payee = (r[idx.payee] || '').trim();
+      const cat = (r[idx.cat] || '').trim();
+      const memo = (idx.memo >= 0 ? (r[idx.memo] || '') : '').trim();
+      // Collect account names from every row (incl. uncategorized transfers) for transfer mapping.
+      if (idx.account >= 0) {
+        const acc = (r[idx.account] || '').trim();
+        if (acc) accountSet.add(acc);
+      }
+      if (!cat) continue;
+      txCount++;
+      allCats.add(cat);
+      if (idx.master >= 0) masterMap[cat] = (r[idx.master] || '').trim();
+
+      if (payee) {
+        if (!payeeMap[payee]) payeeMap[payee] = {};
+        payeeMap[payee][cat] = (payeeMap[payee][cat] || 0) + 1;
+      }
+      // Tokenize payee + memo for keyword model
+      const seen = tokenize(payee + ' ' + memo);
+      for (const t of seen) {
+        if (!keywordMap[t]) keywordMap[t] = {};
+        keywordMap[t][cat] = (keywordMap[t][cat] || 0) + 1;
+      }
+      // Per-payee per-keyword counts (for disambiguating multi-category payees like Gopay)
+      if (payee) {
+        if (!payeeKwMap[payee]) payeeKwMap[payee] = {};
+        const pk = payeeKwMap[payee];
+        for (const t of seen) {
+          if (!pk[t]) pk[t] = {};
+          pk[t][cat] = (pk[t][cat] || 0) + 1;
+        }
+      }
+      // Per-payee per-amount counts. For ambiguous payees (e.g. Gopay), the rupiah amount
+      // is often the only signal: 3,000 → Transportation (transit tap), 51,000/102,000 →
+      // Sadaqah, 452,500 → BPJS, etc. Keyed on the integer outflow value.
+      if (payee && idx.outflow >= 0) {
+        const amtKey = parseMoneyKey(r[idx.outflow]);
+        if (amtKey > 0) {
+          if (!payeeAmtMap[payee]) payeeAmtMap[payee] = {};
+          const pa = payeeAmtMap[payee];
+          if (!pa[amtKey]) pa[amtKey] = {};
+          pa[amtKey][cat] = (pa[amtKey][cat] || 0) + 1;
+        }
+      }
+    }
+
+    // Resolve top payee -> category, with confidence
+    // Even ambiguous payees (low %) still get their plurality winner — better than falling
+    // back to fuzzy match which can pick a completely wrong payee.
+    const payees = {};
+    for (const p in payeeMap) {
+      const counts = payeeMap[p];
+      let topC = '', topN = 0, total = 0;
+      let nCats = 0;
+      for (const c in counts) {
+        total += counts[c];
+        nCats++;
+        if (counts[c] > topN) { topN = counts[c]; topC = c; }
+      }
+      // Accept any payee with at least 1 transaction; confidence comes from the ratio
+      payees[p] = { cat: topC, n: topN, total, nCats };
+    }
+
+    // Resolve predictive keywords (≥2 hits, ≥50% predictive)
+    const keywords = {};
+    for (const kw in keywordMap) {
+      const counts = keywordMap[kw];
+      let topC = '', topN = 0, total = 0;
+      for (const c in counts) {
+        total += counts[c];
+        if (counts[c] > topN) { topN = counts[c]; topC = c; }
+      }
+      if (total >= 2 && topN / total >= 0.5) {
+        // weight = topN * predictiveness, used for scoring
+        keywords[kw] = { cat: topC, w: topN * (topN / total) };
+      }
+    }
+
+    // Resolve payee-conditional keywords — per-payee predictive keywords, only built for
+    // payees that span multiple categories (e.g. Gopay → Restaurant/Tips/Transportation).
+    // For each such payee, a keyword qualifies if it appears ≥2 times for that payee
+    // and ≥50% of its appearances are in one category.
+    const payeeKeywords = {};
+    for (const p in payeeKwMap) {
+      if (!payees[p] || payees[p].nCats < 2) continue;
+      const kws = payeeKwMap[p];
+      const out = {};
+      for (const kw in kws) {
+        const cs = kws[kw];
+        let topC = '', topN = 0, total = 0;
+        for (const c in cs) {
+          total += cs[c];
+          if (cs[c] > topN) { topN = cs[c]; topC = c; }
+        }
+        if (total >= 2 && topN / total >= 0.5) {
+          out[kw] = { cat: topC, w: topN * (topN / total) };
+        }
+      }
+      if (Object.keys(out).length) payeeKeywords[p] = out;
+    }
+
+    // Resolve payee-conditional exact-amount rules — only for ambiguous payees. An amount
+    // qualifies if it appears ≥3 times for that payee and ≥70% of those land in one category.
+    // This learns signals memos can't carry (e.g. Gopay 3,000 → Transportation, 51,000 →
+    // Sadaqah) straight from the data, with no hard-coded magic numbers.
+    const payeeAmounts = {};
+    for (const p in payeeAmtMap) {
+      if (!payees[p] || payees[p].nCats < 2) continue;
+      const amts = payeeAmtMap[p];
+      const out = {};
+      for (const a in amts) {
+        const cs = amts[a];
+        let topC = '', topN = 0, total = 0;
+        for (const c in cs) {
+          total += cs[c];
+          if (cs[c] > topN) { topN = cs[c]; topC = c; }
+        }
+        if (total >= 3 && topN / total >= 0.7) {
+          out[a] = topC;
+        }
+      }
+      if (Object.keys(out).length) payeeAmounts[p] = out;
+    }
+
+    // Build sorted category list grouped by master category
+    const categories = Array.from(allCats).sort();
+    // The user's own accounts, longest-first so specific names match before generic ones.
+    const accounts = Array.from(accountSet).sort((a, b) => b.length - a.length);
+
+    return {
+      version: 4,
+      createdAt: new Date().toISOString(),
+      txCount,
+      payeeCount: Object.keys(payees).length,
+      payees,
+      keywords,
+      payeeKeywords,
+      payeeAmounts,
+      accounts,
+      categories,
+      masterMap,
+    };
+  }
+
+  // Parse a YNAB money string ("51,000" / "1,113,426.00" / "Rp 3.000") to an integer key.
+  function parseMoneyKey(s) {
+    s = (s || '').toString().trim();
+    if (!s) return 0;
+    // Strip currency text and thousands separators, keep digits + decimal point.
+    // YNAB register exports use comma as the thousands separator and dot as decimal.
+    s = s.replace(/[^0-9.,-]/g, '').replace(/,/g, '');
+    const v = parseFloat(s);
+    return isNaN(v) ? 0 : Math.round(Math.abs(v));
+  }
+
+  // Score memo+payee tokens against a keyword table. Returns top category or ''.
+  function scoreKeywords(payee, memo, table) {
+    const seen = tokenize((payee || '') + ' ' + (memo || ''));
+    const scores = {};
+    for (const t of seen) {
+      if (table[t]) {
+        const k = table[t];
+        scores[k.cat] = (scores[k.cat] || 0) + k.w;
+      }
+    }
+    let best = '', bestScore = 0;
+    for (const c in scores) {
+      if (scores[c] > bestScore) { bestScore = scores[c]; best = c; }
+    }
+    return best;
+  }
+
+  // Look up an exact-amount rule for an ambiguous payee. Returns a category or ''.
+  function amountCat(knownPayee, amtKey, model) {
+    if (!amtKey || !model.payeeAmounts) return '';
+    const tbl = model.payeeAmounts[knownPayee];
+    return (tbl && tbl[amtKey]) ? tbl[amtKey] : '';
+  }
+
+  // Lazily build a lowercase -> canonical-payee index so matching is case-insensitive.
+  // ("Gopay" from a PDF resolves to "GoPay" in the register.) Stored non-enumerable so it
+  // never gets serialized into localStorage.
+  function lowerPayeeIndex(model) {
+    if (!model._payeeLower) {
+      const idx = {};
+      for (const p in model.payees) {
+        const lp = p.toLowerCase();
+        // Prefer the shorter canonical form on collision (avoids junk like "gopay 04201...").
+        if (!idx[lp] || p.length < idx[lp].length) idx[lp] = p;
+      }
+      Object.defineProperty(model, '_payeeLower', { value: idx, enumerable: false });
+    }
+    return model._payeeLower;
+  }
+
+  // Resolve the signals for a known (canonical) payee. Shared by exact + substring matching.
+  function resolveKnown(key, payee, memo, amtKey, model) {
+    const e = model.payees[key];
+    const ratio = e.n / e.total;
+    // Strong dominant payee → high confidence, return plurality winner
+    if (ratio >= 0.7 && e.n >= 2) {
+      return { category: e.cat, confidence: 'high' };
+    }
+    // Ambiguous payee. Order of signals: specific memo keyword → exact amount → plurality.
+    if (model.payeeKeywords && model.payeeKeywords[key]) {
+      const winner = scoreKeywords(payee, memo, model.payeeKeywords[key]);
+      if (winner) return { category: winner, confidence: 'mid' };
+    }
+    const amtWin = amountCat(key, amtKey, model);
+    if (amtWin) return { category: amtWin, confidence: 'mid' };
+    return { category: e.cat, confidence: 'mid' };
+  }
+
+  // Categorize a single transaction. Returns { category, confidence }
+  // `amount` is the signed transaction amount (negative for outflow); may be omitted.
+  function categorize(payee, memo, amount, model) {
+    if (!model) return { category: '', confidence: 'none' };
+    const amtKey = (amount != null && !isNaN(amount)) ? Math.round(Math.abs(amount)) : 0;
+
+    // 1. Exact payee match (case-insensitive)
+    let key = model.payees[payee] ? payee : null;
+    if (!key) {
+      const canon = lowerPayeeIndex(model)[(payee || '').toLowerCase()];
+      if (canon) key = canon;
+    }
+    if (key) return resolveKnown(key, payee, memo, amtKey, model);
+
+    // 2. Substring payee match — only when meaningfully long.
+    //    Direction A (known payee ⊆ PDF payee): prefer the LONGEST (most specific merchant).
+    //    Direction B (PDF payee ⊆ longer known payee): prefer the SHORTEST (least junk, e.g.
+    //    transaction-ID suffixes), so "gopay" maps to "GoPay" not "Gopay 04201...".
+    const pLow = (payee || '').toLowerCase();
+    if (pLow.length >= 5) {
+      let bestA = null, bestALen = 0;
+      let bestB = null, bestBLen = Infinity;
+      for (const known in model.payees) {
+        const kl = known.toLowerCase();
+        if (kl.length < 5) continue;
+        if (pLow.indexOf(kl) >= 0) {
+          if (kl.length > bestALen) { bestALen = kl.length; bestA = known; }
+        } else if (kl.indexOf(pLow) >= 0) {
+          if (kl.length < bestBLen) { bestBLen = kl.length; bestB = known; }
+        }
+      }
+      const bestKnown = bestA || bestB;
+      if (bestKnown) return resolveKnown(bestKnown, payee, memo, amtKey, model);
+    }
+
+    // 3. Global keyword scoring on payee + memo (fallback for unknown payees)
+    const winner = scoreKeywords(payee, memo, model.keywords);
+    if (winner) return { category: winner, confidence: 'mid' };
+    return { category: '', confidence: 'none' };
+  }
+
+  /* ---------------------- Internal transfer detection ----------------------
+     YNAB leaves internal (account-to-account) transfers uncategorized. We detect them from
+     the bank statement and suggest a "Transfer : <account>" payee with a BLANK category.
+     Signals, in priority order:
+       1. Cash withdrawal (ATM)            → Transfer : Cash
+       2. "Movement between Pockets"       → Transfer : <pocket / card>  (Jago)
+       3. Counterparty is the user himself → Transfer : <other own account>  (e.g. Muamalat↔Jago)
+     External sends to other people (different name + foreign bank) are NOT flagged.
+     Escrow / sinking-fund moves are left alone — ambiguous in the user's own data. */
+
+  // Find the user's known account whose name best matches the given text (used for pocket
+  // moves, where the payee is the pocket/card name e.g. "Corporate Card"). Accounts are
+  // pre-sorted longest-first, so the most specific full-name match wins.
+  function matchAccount(text, accounts) {
+    if (!accounts) return '';
+    const low = (text || '').toLowerCase();
+    for (const acc of accounts) {
+      if (low.indexOf(acc.toLowerCase()) >= 0) return acc;   // full account name in the text
+    }
+    // Looser: the account's distinctive leading word(s) (e.g. "Cash", "Corporate Card")
+    for (const acc of accounts) {
+      const head = acc.toLowerCase().split(/[-:]/)[0].trim();
+      if (head.length >= 4 && low.indexOf(head) >= 0) return acc;
+    }
+    return '';
+  }
+
+  // Find the user's primary account for a given bank keyword ("muamalat" / "jago").
+  // Prefers the account whose name contains "main"; otherwise the shortest (most generic) one.
+  function findBankAccount(keyword, accounts) {
+    const cands = (accounts || []).filter(a => a.toLowerCase().indexOf(keyword) >= 0);
+    if (!cands.length) return '';
+    const main = cands.find(a => /main/i.test(a));
+    return main || cands.slice().sort((a, b) => a.length - b.length)[0];
+  }
+
+  // Returns { isTransfer:true, payee:'Transfer : X' } or null.
+  // `bank` is 'jago' | 'muamalat'; `ownNames` is an array of lowercased own-name strings.
+  function detectTransfer(payee, memo, amount, bank, model, ownNames) {
+    const p = (payee || '').toLowerCase();
+    const m = (memo || '').toLowerCase();
+    const text = p + ' ' + m;
+    const accounts = (model && model.accounts) || [];
+    const mkPayee = (acc) => 'Transfer : ' + acc;
+
+    // 1. Cash withdrawal → Transfer : Cash (exclude the separate withdrawal FEE line)
+    if (text.indexOf('cash withdrawal') >= 0 && text.indexOf('fee') < 0) {
+      const acc = matchAccount('cash', accounts);
+      return { isTransfer: true, payee: acc ? mkPayee(acc) : 'Transfer : Cash' };
+    }
+
+    // 2. Jago pocket movement → Transfer : <pocket/card>
+    if (m.indexOf('movement between pockets') >= 0 || m.indexOf('pocket money') >= 0) {
+      const acc = matchAccount(payee, accounts) || matchAccount(memo, accounts);
+      return { isTransfer: true, payee: acc ? mkPayee(acc) : 'Transfer' };
+    }
+
+    // 3. Me-to-me transfer: counterparty is the user. These are "big nominal" moves, so a
+    //    minimum amount guards against tiny same-name bank-fee lines (which ARE categorized).
+    const ownMatch = ownNames && ownNames.length &&
+      ownNames.some(n => n && p.indexOf(n) >= 0);
+    if (ownMatch && Math.abs(amount || 0) >= 100000) {
+      // Best-effort destination = the primary account of the "other" bank.
+      let acc = '';
+      if (m.indexOf('muamalat') >= 0) acc = findBankAccount('muamalat', accounts);
+      else if (m.indexOf('jago') >= 0) acc = findBankAccount('jago', accounts);
+      else if (bank === 'muamalat') acc = findBankAccount('jago', accounts);   // money to/from Jago
+      else if (bank === 'jago') acc = findBankAccount('muamalat', accounts);   // money to/from Muamalat
+      return { isTransfer: true, payee: acc ? mkPayee(acc) : 'Transfer' };
+    }
+
+    return null;
+  }
+
+  /* ---------------------- Model persistence ---------------------- */
+  const MODEL_KEY = 'indoynab.model.v4';
+  let MODEL = null;
+  try {
+    const raw = localStorage.getItem(MODEL_KEY);
+    if (raw) MODEL = JSON.parse(raw);
+    // Clean up older model versions if present
+    try { localStorage.removeItem('indoynab.model.v1'); } catch (e) {}
+    try { localStorage.removeItem('indoynab.model.v2'); } catch (e) {}
+    try { localStorage.removeItem('indoynab.model.v3'); } catch (e) {}
+  } catch (e) { MODEL = null; }
+
+  function saveModel(m) {
+    try { localStorage.setItem(MODEL_KEY, JSON.stringify(m)); }
+    catch (e) { console.warn('Could not save model to localStorage:', e); }
+  }
+  function clearModel() {
+    try { localStorage.removeItem(MODEL_KEY); } catch (e) {}
+    MODEL = null;
+  }
+
+  /* ---------------------- UI glue ---------------------- */
+  const $bank = document.getElementById('bank');
+  const $pdf = document.getElementById('pdf');
+  const $status = document.getElementById('status');
+  const $results = document.getElementById('results');
+  const $tbody = document.querySelector('#table tbody');
+  const $count = document.getElementById('count');
+  const $inflows = document.getElementById('inflows');
+  const $outflows = document.getElementById('outflows');
+  const $net = document.getElementById('net');
+  const $download = document.getElementById('download');
+  const $datefmt = document.getElementById('datefmt');
+  const $register = document.getElementById('register');
+  const $budget = document.getElementById('budget');
+  const $ownNames = document.getElementById('ownNames');
+  const $clearTraining = document.getElementById('clearTraining');
+  const $trainStatus = document.getElementById('trainStatus');
+  const $catCol = document.getElementById('catCol');
+  const $tagInMemo = document.getElementById('tagInMemo');
+  const $tagInMemoLabel = document.getElementById('tagInMemoLabel');
+
+  let currentTxs = [];
+
+  /* ---- Own-name setting (for transfer detection), persisted in localStorage ---- */
+  const OWNNAMES_KEY = 'indoynab.ownNames';
+  function loadOwnNamesSetting() {
+    let v = '';
+    try { v = localStorage.getItem(OWNNAMES_KEY) || ''; } catch (e) {}
+    if (!v) v = 'Aditya Priansyah'; // sensible default for first run
+    if ($ownNames) $ownNames.value = v;
+  }
+  function getOwnNames() {
+    const raw = ($ownNames && $ownNames.value) || '';
+    return raw.split(/[,\n]/).map(s => s.trim().toLowerCase()).filter(s => s.length >= 3);
+  }
+  loadOwnNamesSetting();
+  if ($ownNames) {
+    $ownNames.addEventListener('change', () => {
+      try { localStorage.setItem(OWNNAMES_KEY, $ownNames.value); } catch (e) {}
+      recategorizeCurrent();
+    });
+  }
+
+  // Re-run categorization + transfer detection over the currently displayed transactions.
+  function recategorizeCurrent() {
+    if (!currentTxs.length) return;
+    const ownNames = getOwnNames();
+    for (const t of currentTxs) {
+      if (t.userSetCategory) continue;
+      applyAutoCategory(t, ownNames);
+    }
+    renderTable(currentTxs, $datefmt.value);
+  }
+
+  // Decide a transaction's transfer status + category suggestion in one place.
+  function applyAutoCategory(t, ownNames) {
+    const tr = detectTransfer(t.payee, t.memo, t.amount, $bank.value, MODEL, ownNames);
+    if (tr && tr.isTransfer) {
+      t.isTransfer = true;
+      t.transferPayee = tr.payee;
+      t.category = '';            // internal transfers are intentionally uncategorized
+      t.confidence = 'transfer';
+      return;
+    }
+    t.isTransfer = false;
+    t.transferPayee = '';
+    if (MODEL) {
+      const r = categorize(t.payee, t.memo, t.amount, MODEL);
+      t.category = r.category;
+      t.confidence = r.confidence;
+    } else {
+      t.category = '';
+      t.confidence = 'none';
+    }
+  }
+
+  function updateTrainUI() {
+    if (MODEL) {
+      $trainStatus.className = 'train-status trained';
+      const acc = (MODEL.accounts && MODEL.accounts.length) ? `, ${MODEL.accounts.length} accounts` : '';
+      const msg = MODEL.txCount
+        ? `✓ Trained on ${MODEL.txCount.toLocaleString()} transactions, ${MODEL.payeeCount} payees, ${MODEL.categories.length} categories${acc}`
+        : `✓ ${MODEL.categories.length} categories loaded from Budget`;
+      $trainStatus.innerHTML = `<span class="pill">${msg}</span>`;
+      $clearTraining.style.display = '';
+      $catCol.style.display = '';
+      $tagInMemoLabel.style.display = '';
+    } else {
+      $trainStatus.className = 'train-status';
+      $trainStatus.textContent = 'No training data loaded yet — categories will be blank dropdowns.';
+      $clearTraining.style.display = 'none';
+      $catCol.style.display = 'none';
+      $tagInMemoLabel.style.display = 'none';
+    }
+  }
+  updateTrainUI();
+
+  $register.addEventListener('change', async (e) => {
+    const f = e.target.files[0];
+    if (!f) return;
+    try {
+      const text = await f.text();
+      const rows = parseTSV(text);
+      const m = buildModel(rows);
+      if (!m || m.txCount === 0) {
+        setStatus('Could not find any categorized transactions in this file. Please make sure it\'s the YNAB Register export.', 'error');
+        return;
+      }
+      MODEL = m;
+      saveModel(m);
+      updateTrainUI();
+      setStatus(`Loaded ${m.txCount.toLocaleString()} transactions for auto-categorization. ${m.payeeCount} known payees, ${m.categories.length} categories.`, 'ok');
+      // Re-categorize current results if any
+      recategorizeCurrent();
+    } catch (err) {
+      console.error(err);
+      setStatus('Failed to read register: ' + (err.message || err), 'error');
+    } finally {
+      $register.value = '';
+    }
+  });
+
+  $clearTraining.addEventListener('click', () => {
+    if (!confirm('Clear all auto-categorization training data?')) return;
+    clearModel();
+    updateTrainUI();
+    recategorizeCurrent();
+  });
+
+  // Parse a YNAB Budget export → { categories:[], masterMap:{} }. Adds budgeted-but-unused
+  // categories and authoritative master-category grouping to the dropdown.
+  function parseBudget(text) {
+    const rows = parseTSV(text);
+    if (!rows.length) return null;
+    const header = rows[0].map(h => h.trim().toLowerCase());
+    const ci = header.indexOf('category');
+    const mi = header.indexOf('master category');
+    if (ci < 0) return null;
+    const cats = new Set();
+    const masterMap = {};
+    for (let i = 1; i < rows.length; i++) {
+      const c = (rows[i][ci] || '').trim();
+      if (!c) continue;
+      cats.add(c);
+      if (mi >= 0) masterMap[c] = (rows[i][mi] || '').trim();
+    }
+    return { categories: Array.from(cats), masterMap };
+  }
+
+  $budget.addEventListener('change', async (e) => {
+    const f = e.target.files[0];
+    if (!f) return;
+    try {
+      const text = await f.text();
+      const b = parseBudget(text);
+      if (!b || !b.categories.length) {
+        setStatus('Could not find a Category column. Please make sure this is the YNAB Budget export.', 'error');
+        return;
+      }
+      if (!MODEL) {
+        // No register yet — build a categories-only model so dropdowns work.
+        MODEL = { version: 4, txCount: 0, payeeCount: 0, payees: {}, keywords: {},
+                  payeeKeywords: {}, payeeAmounts: {}, accounts: [],
+                  categories: [], masterMap: {} };
+      }
+      // Merge: union categories, prefer Budget's master grouping where present.
+      const merged = new Set(MODEL.categories);
+      for (const c of b.categories) merged.add(c);
+      MODEL.categories = Array.from(merged).sort();
+      MODEL.masterMap = Object.assign({}, MODEL.masterMap, b.masterMap);
+      MODEL.budgetLoaded = true;
+      saveModel(MODEL);
+      updateTrainUI();
+      setStatus(`Budget loaded — category list now has ${MODEL.categories.length} categories.`, 'ok');
+      recategorizeCurrent();
+    } catch (err) {
+      console.error(err);
+      setStatus('Failed to read budget: ' + (err.message || err), 'error');
+    } finally {
+      $budget.value = '';
+    }
+  });
+
+  function buildCategorySelect(selectedValue) {
+    if (!MODEL) return '';
+    const groups = {};
+    for (const c of MODEL.categories) {
+      const m = MODEL.masterMap[c] || (c.includes(':') ? c.split(':')[0] : 'Other');
+      if (!groups[m]) groups[m] = [];
+      groups[m].push(c);
+    }
+    let html = '<select class="cat-select"><option value=""></option>';
+    for (const m of Object.keys(groups).sort()) {
+      html += `<option disabled style="font-weight:600;background:#f5f5f4;">— ${escapeHtml(m)} —</option>`;
+      for (const c of groups[m].sort()) {
+        const sub = c.includes(':') ? c.split(':').slice(1).join(':') : c;
+        const sel = c === selectedValue ? ' selected' : '';
+        html += `<option value="${escapeHtml(c)}"${sel}>${escapeHtml(sub)}</option>`;
+      }
+    }
+    html += '</select>';
+    return html;
+  }
+
+  function setStatus(msg, kind) {
+    $status.textContent = msg;
+    $status.className = 'status show ' + (kind || 'info');
+  }
+  function hideStatus() { $status.className = 'status'; }
+
+  function renderTable(txs, fmt) {
+    $tbody.innerHTML = '';
+    txs.forEach((t, i) => {
+      const tr = document.createElement('tr');
+      if (t.isTransfer) tr.className = 'is-transfer';
+      const cls = t.amount < 0 ? 'negative' : (t.amount > 0 ? 'positive' : '');
+      // Payee column: for internal transfers show the suggested "Transfer : X" label.
+      const payeeText = t.isTransfer && t.transferPayee ? t.transferPayee : t.payee;
+      const payeeCell = `<td class="payee-cell">${payeeText ? escapeHtml(payeeText) : '<span class="muted">—</span>'}</td>`;
+      let catCell = '';
+      if (MODEL) {
+        if (t.isTransfer) {
+          // Internal transfer → intentionally uncategorized. Show a badge; still allow the
+          // user to override by picking a category (which un-flags the transfer).
+          catCell = `<td class="category"><div class="cat-cell"><span class="transfer-badge" title="Internal transfer — left uncategorized, like YNAB">↔ Transfer</span>${buildCategorySelect('')}</div></td>`;
+        } else {
+          const conf = t.confidence || 'none';
+          catCell = `<td class="category"><div class="cat-cell"><span class="conf-dot ${conf}" title="${conf === 'high' ? 'High confidence — exact payee match' : conf === 'mid' ? 'Medium confidence — keyword match' : 'No suggestion'}"></span>${buildCategorySelect(t.category || '')}</div></td>`;
+        }
+      }
+      tr.innerHTML =
+        `<td class="date">${formatDate(t.date, fmt)}</td>` +
+        payeeCell +
+        catCell +
+        `<td class="memo">${escapeHtml(t.memo || '')}</td>` +
+        `<td class="amount ${cls}">${fmtDisplay(t.amount)}</td>`;
+      $tbody.appendChild(tr);
+      // Wire up the category select if present
+      const sel = tr.querySelector('select.cat-select');
+      if (sel) {
+        sel.addEventListener('change', () => {
+          t.category = sel.value;
+          t.userSetCategory = true;
+          // Picking a category overrides any transfer flag.
+          if (t.isTransfer) { t.isTransfer = false; t.transferPayee = ''; }
+          const dot = tr.querySelector('.conf-dot');
+          if (dot) { dot.className = 'conf-dot high'; dot.title = 'Manually set'; }
+        });
+      }
+    });
+    $count.textContent = txs.length;
+    // Exclude internal transfers from inflow/outflow/net so totals reflect real spending.
+    const spend = txs.filter(t => !t.isTransfer);
+    const inflow = spend.filter(t => t.amount > 0).reduce((a, b) => a + b.amount, 0);
+    const outflow = spend.filter(t => t.amount < 0).reduce((a, b) => a + b.amount, 0);
+    $inflows.textContent = fmtDisplay(inflow);
+    $outflows.textContent = fmtDisplay(outflow);
+    $net.textContent = fmtDisplay(inflow + outflow);
+    $net.className = 'value ' + (inflow + outflow < 0 ? 'negative' : 'positive');
+  }
+
+  function escapeHtml(s) {
+    return String(s)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function buildCSV(txs, fmt) {
+    const includeCat = !!MODEL;
+    const tagInMemo = $tagInMemo.checked;
+    const header = ['Date', 'Payee', 'Memo', 'Amount'];
+    if (includeCat) header.splice(2, 0, 'Category');
+    const rows = [header];
+    for (const t of txs) {
+      let memo = t.memo || '';
+      if (tagInMemo && t.category) memo = `[${t.category}] ${memo}`.trim();
+      // Internal transfers: export the "Transfer : X" payee and leave the category blank.
+      const payee = (t.isTransfer && t.transferPayee) ? t.transferPayee : (t.payee || '');
+      const row = [
+        formatDate(t.date, fmt),
+        payee,
+        memo,
+        fmtAmount(t.amount)
+      ];
+      if (includeCat) row.splice(2, 0, t.isTransfer ? '' : (t.category || ''));
+      rows.push(row);
+    }
+    return rows.map(r => r.map(csvEscape).join(',')).join('\r\n');
+  }
+
+  $pdf.addEventListener('change', async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    hideStatus();
+    $results.style.display = 'none';
+    setStatus('Reading PDF…', 'info');
+    try {
+      const buf = await file.arrayBuffer();
+      const items = await extractItems(buf);
+      const bank = $bank.value;
+      const txs = bank === 'muamalat' ? parseMuamalat(items) : parseJago(items);
+      if (txs.length === 0) {
+        setStatus('No transactions found. Are you sure this is a ' + (bank === 'muamalat' ? 'Bank Muamalat' : 'Bank Jago') + ' statement?', 'error');
+        return;
+      }
+      // Auto-categorize + detect internal transfers
+      const ownNames = getOwnNames();
+      for (const t of txs) applyAutoCategory(t, ownNames);
+      currentTxs = txs;
+      renderTable(txs, $datefmt.value);
+      $results.style.display = '';
+      setStatus(`Parsed ${txs.length} transaction${txs.length > 1 ? 's' : ''} from ${file.name}.`, 'ok');
+    } catch (err) {
+      console.error(err);
+      setStatus('Failed to parse PDF: ' + (err.message || err), 'error');
+    }
+  });
+
+  $datefmt.addEventListener('change', () => {
+    if (currentTxs.length) renderTable(currentTxs, $datefmt.value);
+  });
+
+  $download.addEventListener('click', () => {
+    if (!currentTxs.length) return;
+    const csv = buildCSV(currentTxs, $datefmt.value);
+    // Prepend UTF-8 BOM so Excel opens CSV correctly
+    const blob = new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    const bank = $bank.value;
+    const today = new Date().toISOString().slice(0, 10);
+    a.href = url;
+    a.download = `indoynab-${bank}-${today}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  });
+
+  $bank.addEventListener('change', () => {
+    // Clear previous results when bank changes
+    currentTxs = [];
+    $results.style.display = 'none';
+    hideStatus();
+    $pdf.value = '';
+  });
+</script>
+</body>
+</html>
