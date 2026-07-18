@@ -164,6 +164,7 @@
       <label>
         <span>Bank</span>
         <select id="bank">
+          <option value="auto">Auto-detect</option>
           <option value="jago">Bank Jago</option>
           <option value="muamalat">Bank Muamalat</option>
         </select>
@@ -297,6 +298,20 @@
       }
     }
     return all;
+  }
+
+  // Identify which bank a statement is from, using page-1 text markers.
+  // Jago markers are checked FIRST: Jago statements often mention "Muamalat" inside
+  // transfer memos, so a naive "contains muamalat" test would misdetect them.
+  function detectBank(items) {
+    const text = items.filter(it => it.page === 1).map(it => it.text).join(' ').toLowerCase();
+    if (text.indexOf('pt bank jago') >= 0 ||
+        text.indexOf('www.jago.com') >= 0 ||
+        text.indexOf('pockets transactions history') >= 0) return 'jago';
+    if (text.indexOf('laporan e-statement') >= 0 ||
+        text.indexOf('rincian transaksi') >= 0 ||
+        text.indexOf('muamalat') >= 0) return 'muamalat';
+    return null;
   }
 
   // Group items into rows by y-coordinate (tolerance in pixels)
@@ -1118,7 +1133,10 @@
 
   // Decide a transaction's transfer status + category suggestion in one place.
   function applyAutoCategory(t, ownNames) {
-    const tr = detectTransfer(t.payee, t.memo, t.amount, $bank.value, MODEL, ownNames);
+    // Each tx carries the bank of the statement it came from (set at parse time); this
+    // matters for mixed-bank batches where the dropdown is "Auto-detect".
+    const bank = t.bank || ($bank.value !== 'auto' ? $bank.value : '');
+    const tr = detectTransfer(t.payee, t.memo, t.amount, bank, MODEL, ownNames);
     if (tr && tr.isTransfer) {
       t.isTransfer = true;
       t.transferPayee = tr.payee;
@@ -1366,11 +1384,12 @@
     if (!files.length) return;
     hideStatus();
     $results.style.display = 'none';
-    const bank = $bank.value;
-    const bankName = bank === 'muamalat' ? 'Bank Muamalat' : 'Bank Jago';
+    const bankSel = $bank.value;   // 'auto' | 'jago' | 'muamalat' — applied per file
+    const BANK_LABEL = { jago: 'Bank Jago', muamalat: 'Bank Muamalat' };
     try {
       const all = [];
       const skipped = [];
+      const perBank = {};
       for (let i = 0; i < files.length; i++) {
         const file = files[i];
         setStatus(files.length > 1
@@ -1378,12 +1397,17 @@
           : 'Reading PDF…', 'info');
         const buf = await file.arrayBuffer();
         const items = await extractItems(buf);
+        // Determine this file's bank: auto-detect from page-1 markers, or the manual choice.
+        const bank = bankSel === 'auto' ? detectBank(items) : bankSel;
+        if (!bank) { skipped.push(file.name + ' (bank not recognized)'); continue; }
         const txs = bank === 'muamalat' ? parseMuamalat(items) : parseJago(items);
-        if (txs.length === 0) { skipped.push(file.name); continue; }
+        if (txs.length === 0) { skipped.push(file.name + ' (no transactions found)'); continue; }
+        for (const t of txs) t.bank = bank;   // per-tx bank, used by transfer detection
+        perBank[bank] = (perBank[bank] || 0) + txs.length;
         all.push(...txs);
       }
       if (all.length === 0) {
-        setStatus('No transactions found. Are you sure ' + (files.length > 1 ? 'these are ' : 'this is a ') + bankName + ' statement' + (files.length > 1 ? 's' : '') + '?', 'error');
+        setStatus('No transactions found. Are you sure ' + (files.length > 1 ? 'these are' : 'this is a') + ' Bank Jago or Bank Muamalat statement' + (files.length > 1 ? 's' : '') + '?', 'error');
         return;
       }
       // Merge chronologically (stable sort keeps statement order within a day)
@@ -1394,8 +1418,10 @@
       currentTxs = all;
       renderTable(all, $datefmt.value);
       $results.style.display = '';
-      let msg = `Parsed ${all.length} transaction${all.length > 1 ? 's' : ''} from ${files.length} file${files.length > 1 ? 's' : ''}.`;
-      if (skipped.length) msg += ` Skipped (no transactions found): ${skipped.join(', ')}.`;
+      const bankSummary = Object.keys(perBank).map(b => `${BANK_LABEL[b]}: ${perBank[b]}`).join(', ');
+      let msg = `Parsed ${all.length} transaction${all.length > 1 ? 's' : ''} from ${files.length} file${files.length > 1 ? 's' : ''}`;
+      msg += Object.keys(perBank).length > 1 ? ` (${bankSummary}).` : '.';
+      if (skipped.length) msg += ` Skipped: ${skipped.join(', ')}.`;
       setStatus(msg, skipped.length ? 'error' : 'ok');
     } catch (err) {
       console.error(err);
