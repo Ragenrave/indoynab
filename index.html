@@ -119,7 +119,10 @@
   .conf-dot.transfer { background: #6366f1; }
   .btn-x { border: none; background: none; color: #d6d3d1; font-size: 15px; line-height: 1; cursor: pointer; padding: 4px 6px; border-radius: 4px; }
   .btn-x:hover { color: #dc2626; background: #fef2f2; }
+  .btn-restore:hover { color: #16a34a; background: #f0fdf4; }
   td.remove-cell { width: 28px; text-align: center; }
+  tr.excluded td { opacity: 0.4; }
+  tr.excluded td.remove-cell { opacity: 1; }
   .transfer-badge { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; background: #eef2ff; border: 1px solid #c7d2fe; border-radius: 999px; font-size: 12px; color: #4338ca; white-space: nowrap; }
   tr.is-transfer td.payee-cell { color: #4338ca; }
   td.category { min-width: 200px; }
@@ -202,7 +205,7 @@
             <option value="eu">DD/MM/YYYY</option>
           </select>
         </label>
-        <button id="download">Download CSV</button>
+        <div id="downloadBtns" style="display:flex; gap:8px; flex-wrap:wrap;"></div>
       </div>
     </div>
     <div class="table-wrap">
@@ -1056,6 +1059,29 @@
     return null;
   }
 
+  // Pair the two sides of the same internal transfer appearing in two DIFFERENT uploaded
+  // files (e.g. the Muamalat statement shows -6.000.000 out and the Jago statement shows
+  // +6.000.000 in on the same date). The outflow side is kept; the inflow side is excluded
+  // from its CSV — importing a "Transfer :" payee into YNAB already creates the other half,
+  // so importing both would double-count. Returns the number of pairs matched.
+  function dedupeTransfers(txs) {
+    const outs = txs.filter(t => t.isTransfer && t.amount < 0 && !t.excluded);
+    const ins = txs.filter(t => t.isTransfer && t.amount > 0 && !t.excluded);
+    let paired = 0;
+    for (const inn of ins) {
+      const match = outs.find(o => !o._paired && o.file !== inn.file &&
+        o.date === inn.date && Math.round(Math.abs(o.amount)) === Math.round(inn.amount));
+      if (match) {
+        match._paired = true;
+        inn.excluded = true;
+        inn.excludeNote = 'Other half of the transfer in ' + (match.file || 'the other statement') + ' — excluded from CSV to avoid double-counting';
+        paired++;
+      }
+    }
+    for (const o of outs) delete o._paired;
+    return paired;
+  }
+
   /* ---------------------- Model persistence ---------------------- */
   const MODEL_KEY = 'indoynab.model.v4';
   let MODEL = null;
@@ -1087,7 +1113,7 @@
   const $inflows = document.getElementById('inflows');
   const $outflows = document.getElementById('outflows');
   const $net = document.getElementById('net');
-  const $download = document.getElementById('download');
+  const $downloadBtns = document.getElementById('downloadBtns');
   const $datefmt = document.getElementById('datefmt');
   const $register = document.getElementById('register');
   const $budget = document.getElementById('budget');
@@ -1128,6 +1154,11 @@
       if (t.userSetCategory) continue;
       applyAutoCategory(t, ownNames);
     }
+    // Re-pair transfers from scratch (pairing depends on transfer flags just recomputed)
+    for (const t of currentTxs) {
+      if (t.excludeNote) { t.excluded = false; delete t.excludeNote; }
+    }
+    dedupeTransfers(currentTxs);
     renderTable(currentTxs, $datefmt.value);
   }
 
@@ -1294,7 +1325,7 @@
     $tbody.innerHTML = '';
     txs.forEach((t, i) => {
       const tr = document.createElement('tr');
-      if (t.isTransfer) tr.className = 'is-transfer';
+      tr.className = (t.isTransfer ? 'is-transfer' : '') + (t.excluded ? ' excluded' : '');
       const cls = t.amount < 0 ? 'negative' : (t.amount > 0 ? 'positive' : '');
       // Payee column: for internal transfers show the suggested "Transfer : X" label.
       const payeeText = t.isTransfer && t.transferPayee ? t.transferPayee : t.payee;
@@ -1304,19 +1335,24 @@
         if (t.isTransfer) {
           // Internal transfer → intentionally uncategorized. Show a badge; still allow the
           // user to override by picking a category (which un-flags the transfer).
-          catCell = `<td class="category"><div class="cat-cell"><span class="transfer-badge" title="Internal transfer — left uncategorized, like YNAB">↔ Transfer</span>${buildCategorySelect('')}</div></td>`;
+          const badge = t.excluded ? '↔ Paired — excluded' : '↔ Transfer';
+          const tip = t.excluded ? (t.excludeNote || 'Excluded from CSV') : 'Internal transfer — left uncategorized, like YNAB';
+          catCell = `<td class="category"><div class="cat-cell"><span class="transfer-badge" title="${escapeHtml(tip)}">${badge}</span>${buildCategorySelect('')}</div></td>`;
         } else {
           const conf = t.confidence || 'none';
           catCell = `<td class="category"><div class="cat-cell"><span class="conf-dot ${conf}" title="${conf === 'high' ? 'High confidence — exact payee match' : conf === 'mid' ? 'Medium confidence — keyword match' : 'No suggestion'}"></span>${buildCategorySelect(t.category || '')}</div></td>`;
         }
       }
+      const actionBtn = t.excluded
+        ? `<button class="btn-x btn-restore" type="button" title="${escapeHtml(t.excludeNote || 'Excluded from CSV')} — click to restore">↩</button>`
+        : `<button class="btn-x" type="button" title="Remove this transaction from the export">✕</button>`;
       tr.innerHTML =
         `<td class="date">${formatDate(t.date, fmt)}</td>` +
         payeeCell +
         catCell +
         `<td class="memo">${escapeHtml(t.memo || '')}</td>` +
         `<td class="amount ${cls}">${fmtDisplay(t.amount)}</td>` +
-        `<td class="remove-cell"><button class="btn-x" type="button" title="Remove this transaction from the export">✕</button></td>`;
+        `<td class="remove-cell">${actionBtn}</td>`;
       $tbody.appendChild(tr);
       // Wire up the category select if present
       const sel = tr.querySelector('select.cat-select');
@@ -1330,22 +1366,33 @@
           if (dot) { dot.className = 'conf-dot high'; dot.title = 'Manually set'; }
         });
       }
-      // Remove row: drops the transaction from the table, totals, and CSV export
-      tr.querySelector('.btn-x').addEventListener('click', () => {
-        const idx = currentTxs.indexOf(t);
-        if (idx >= 0) currentTxs.splice(idx, 1);
-        renderTable(currentTxs, fmt);
-      });
+      const btn = tr.querySelector('.btn-x');
+      if (t.excluded) {
+        // Restore an excluded (paired) transfer back into its CSV
+        btn.addEventListener('click', () => {
+          t.excluded = false;
+          delete t.excludeNote;
+          renderTable(currentTxs, fmt);
+        });
+      } else {
+        // Remove row: drops the transaction from the table, totals, and CSV export
+        btn.addEventListener('click', () => {
+          const idx = currentTxs.indexOf(t);
+          if (idx >= 0) currentTxs.splice(idx, 1);
+          renderTable(currentTxs, fmt);
+        });
+      }
     });
     $count.textContent = txs.length;
     // Exclude internal transfers from inflow/outflow/net so totals reflect real spending.
-    const spend = txs.filter(t => !t.isTransfer);
+    const spend = txs.filter(t => !t.isTransfer && !t.excluded);
     const inflow = spend.filter(t => t.amount > 0).reduce((a, b) => a + b.amount, 0);
     const outflow = spend.filter(t => t.amount < 0).reduce((a, b) => a + b.amount, 0);
     $inflows.textContent = fmtDisplay(inflow);
     $outflows.textContent = fmtDisplay(outflow);
     $net.textContent = fmtDisplay(inflow + outflow);
     $net.className = 'value ' + (inflow + outflow < 0 ? 'negative' : 'positive');
+    renderDownloadButtons();
   }
 
   function escapeHtml(s) {
@@ -1363,6 +1410,7 @@
     if (includeCat) header.splice(2, 0, 'Category');
     const rows = [header];
     for (const t of txs) {
+      if (t.excluded) continue;  // paired transfers live in the other file's CSV
       let memo = t.memo || '';
       if (tagInMemo && t.category) memo = `[${t.category}] ${memo}`.trim();
       // Internal transfers: export the "Transfer : X" payee and leave the category blank.
@@ -1402,7 +1450,7 @@
         if (!bank) { skipped.push(file.name + ' (bank not recognized)'); continue; }
         const txs = bank === 'muamalat' ? parseMuamalat(items) : parseJago(items);
         if (txs.length === 0) { skipped.push(file.name + ' (no transactions found)'); continue; }
-        for (const t of txs) t.bank = bank;   // per-tx bank, used by transfer detection
+        for (const t of txs) { t.bank = bank; t.file = file.name; }  // per-tx source, used by transfer detection + per-file CSV
         perBank[bank] = (perBank[bank] || 0) + txs.length;
         all.push(...txs);
       }
@@ -1415,12 +1463,15 @@
       // Auto-categorize + detect internal transfers
       const ownNames = getOwnNames();
       for (const t of all) applyAutoCategory(t, ownNames);
+      // Pair the two sides of the same transfer across different files
+      const paired = dedupeTransfers(all);
       currentTxs = all;
       renderTable(all, $datefmt.value);
       $results.style.display = '';
       const bankSummary = Object.keys(perBank).map(b => `${BANK_LABEL[b]}: ${perBank[b]}`).join(', ');
       let msg = `Parsed ${all.length} transaction${all.length > 1 ? 's' : ''} from ${files.length} file${files.length > 1 ? 's' : ''}`;
       msg += Object.keys(perBank).length > 1 ? ` (${bankSummary}).` : '.';
+      if (paired) msg += ` ${paired} transfer pair${paired > 1 ? 's' : ''} matched across files — the incoming side is excluded from its CSV to avoid double-counting in YNAB.`;
       if (skipped.length) msg += ` Skipped: ${skipped.join(', ')}.`;
       setStatus(msg, skipped.length ? 'error' : 'ok');
     } catch (err) {
@@ -1435,22 +1486,40 @@
     if (currentTxs.length) renderTable(currentTxs, $datefmt.value);
   });
 
-  $download.addEventListener('click', () => {
-    if (!currentTxs.length) return;
-    const csv = buildCSV(currentTxs, $datefmt.value);
+  function downloadCSVFile(txs, filename) {
+    const csv = buildCSV(txs, $datefmt.value);
     // Prepend UTF-8 BOM so Excel opens CSV correctly
     const blob = new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
-    const bank = $bank.value;
-    const today = new Date().toISOString().slice(0, 10);
     a.href = url;
-    a.download = `indoynab-${bank}-${today}.csv`;
+    a.download = filename;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
-  });
+  }
+
+  // One CSV per uploaded statement \u2014 YNAB imports are per-account, so each PDF's
+  // transactions must stay in their own file.
+  function renderDownloadButtons() {
+    if (!$downloadBtns) return;
+    $downloadBtns.innerHTML = '';
+    if (!currentTxs.length) return;
+    const files = Array.from(new Set(currentTxs.map(t => t.file || 'statement')));
+    for (const f of files) {
+      const txs = currentTxs.filter(t => (t.file || 'statement') === f);
+      const exportable = txs.filter(t => !t.excluded).length;
+      const base = f.replace(/\.pdf$/i, '');
+      const btn = document.createElement('button');
+      btn.textContent = files.length > 1
+        ? `\u2b07 ${base.length > 28 ? base.slice(0, 28) + '\u2026' : base} (${exportable})`
+        : 'Download CSV';
+      btn.title = `Download ${exportable} transaction${exportable === 1 ? '' : 's'} as ${base}.csv`;
+      btn.addEventListener('click', () => downloadCSVFile(txs, base + '.csv'));
+      $downloadBtns.appendChild(btn);
+    }
+  }
 
   $bank.addEventListener('change', () => {
     // Clear previous results when bank changes
