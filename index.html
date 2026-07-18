@@ -117,6 +117,9 @@
   .conf-dot.mid { background: #ca8a04; }
   .conf-dot.none { background: #d6d3d1; }
   .conf-dot.transfer { background: #6366f1; }
+  .btn-x { border: none; background: none; color: #d6d3d1; font-size: 15px; line-height: 1; cursor: pointer; padding: 4px 6px; border-radius: 4px; }
+  .btn-x:hover { color: #dc2626; background: #fef2f2; }
+  td.remove-cell { width: 28px; text-align: center; }
   .transfer-badge { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; background: #eef2ff; border: 1px solid #c7d2fe; border-radius: 999px; font-size: 12px; color: #4338ca; white-space: nowrap; }
   tr.is-transfer td.payee-cell { color: #4338ca; }
   td.category { min-width: 200px; }
@@ -203,7 +206,7 @@
     </div>
     <div class="table-wrap">
       <table id="table">
-        <thead><tr><th>Date</th><th>Payee</th><th id="catCol" style="display:none;">Category</th><th>Memo</th><th style="text-align:right;">Amount (IDR)</th></tr></thead>
+        <thead><tr><th>Date</th><th>Payee</th><th id="catCol" style="display:none;">Category</th><th>Memo</th><th style="text-align:right;">Amount (IDR)</th><th></th></tr></thead>
         <tbody></tbody>
       </table>
     </div>
@@ -1294,7 +1297,8 @@
         payeeCell +
         catCell +
         `<td class="memo">${escapeHtml(t.memo || '')}</td>` +
-        `<td class="amount ${cls}">${fmtDisplay(t.amount)}</td>`;
+        `<td class="amount ${cls}">${fmtDisplay(t.amount)}</td>` +
+        `<td class="remove-cell"><button class="btn-x" type="button" title="Remove this transaction from the export">✕</button></td>`;
       $tbody.appendChild(tr);
       // Wire up the category select if present
       const sel = tr.querySelector('select.cat-select');
@@ -1308,6 +1312,12 @@
           if (dot) { dot.className = 'conf-dot high'; dot.title = 'Manually set'; }
         });
       }
+      // Remove row: drops the transaction from the table, totals, and CSV export
+      tr.querySelector('.btn-x').addEventListener('click', () => {
+        const idx = currentTxs.indexOf(t);
+        if (idx >= 0) currentTxs.splice(idx, 1);
+        renderTable(currentTxs, fmt);
+      });
     });
     $count.textContent = txs.length;
     // Exclude internal transfers from inflow/outflow/net so totals reflect real spending.
